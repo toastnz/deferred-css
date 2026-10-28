@@ -39,6 +39,15 @@ class ToastEnhancedBackend extends Requirements_Backend
      */
     private static int $cache_lifetime = 604800;
 
+    /**
+     * Whether a script that is required (Requirements::javascript(), <% require javascript("...") %>) is written into the
+     * head with defer: it is asked for as early as it can be, runs once the page is parsed (in the order it was asked
+     * for) and holds nothing up. A script that has async, defer or is a module is left as it is, and so are inline
+     * scripts (Requirements::customScript), which can't be deferred and are written at the end of the body, after what
+     * they may rely on.
+     */
+    private static bool $defer_javascript = false;
+
     private const INLINE = 'inline';
     private const DEFER = 'defer';
     private const FORCED = 'forced';
@@ -150,6 +159,8 @@ class ToastEnhancedBackend extends Requirements_Backend
         }
         $requirements = '';
         $jsRequirements = '';
+        $jsFiles = '';
+        $deferJS = (bool) Config::inst()->get(static::class, 'defer_javascript');
 
         // Combine files - updates $this->javascript and $this->css
         $this->processCombinedFiles();
@@ -157,9 +168,18 @@ class ToastEnhancedBackend extends Requirements_Backend
         // Script tags for js links
         foreach ($this->getJavascript() as $file => $attributes) {
             $attributes['src'] = $this->pathForFile($file);
-            $jsRequirements .= HTML::createTag('script', $attributes);
-            $jsRequirements .= "\n";
+
+            if ($deferJS && empty($attributes['async']) && empty($attributes['defer']) && ($attributes['type'] ?? '') !== 'module') {
+                $attributes['defer'] = true;
+            }
+
+            $tag = HTML::createTag('script', $attributes) . "\n";
+            $jsFiles .= $tag;
+            $jsRequirements .= $tag;
         }
+
+        // What the scripts are is what they rely on: the inline ones come after them
+        $jsRequirements = $deferJS ? '' : $jsRequirements;
 
         // Add all inline JavaScript *after* including external files they might rely on
         foreach ($this->getCustomScripts() as $key => $script) {
@@ -210,7 +230,11 @@ class ToastEnhancedBackend extends Requirements_Backend
         $content = $this->insertTagsIntoHead($requirements, $content);
 
         // Inject scripts
-        if ($this->getForceJSToBottom()) {
+        if ($deferJS) {
+            // The files are in the head (deferred), what is inline is at the end of the body
+            $content = $this->insertTagsIntoHead($jsFiles, $content);
+            $content = $this->insertScriptsAtBottom($jsRequirements, $content);
+        } elseif ($this->getForceJSToBottom()) {
             $content = $this->insertScriptsAtBottom($jsRequirements, $content);
         } elseif ($this->getWriteJavascriptToBody()) {
             $content = $this->insertScriptsIntoBody($jsRequirements, $content);

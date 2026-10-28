@@ -49,12 +49,21 @@ DNADesign\Elemental\Models\BaseElement:
 (the first paint needs it, whatever it costs). It is not part of the budget. If the file was asked for before as a file to
 load, the page has it inline instead.
 
+## 4. Scripts: `defer_javascript`
+
+`<% require javascript("...") %>` writes a plain `<script src>` (at the end of the body with `set_force_js_to_bottom`), which
+neither asks for the file early nor lets the parser carry on while it runs. With `defer_javascript` on, every required script is
+written into the `<head>` with `defer`: it is asked for straight away, runs once the page is parsed, in the order it was
+required, and holds nothing up. A script that has `async`, `defer` or is a module is left alone, and inline scripts
+(`Requirements::customScript`) are written at the end of the body, after the files they may rely on. The CMS is not touched.
+
 ## Config
 
 ```yml
 Toast\Injectors\ToastEnhancedBackend:
   inline_budget: 20000   # bytes of css getCSS may write into a page, 0 loads all of it
   cache_lifetime: 604800 # seconds an entry of the css cache is kept
+  defer_javascript: true # required scripts are written into the head with defer (off by default)
 ```
 
 ## The css cache
